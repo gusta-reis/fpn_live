@@ -1,0 +1,273 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FPN Live — OBS Dock</title>
+<style>
+  :root {
+    --bg: #1e1f26;
+    --card: #282a33;
+    --border: #3a3d4a;
+    --text: #eef0f4;
+    --muted: #9aa0ae;
+    --accent: #3b82f6;
+    --green: #22c55e;
+    --red: #ef4444;
+    --amber: #f59e0b;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    font-size: 12px;
+    padding: 8px;
+    user-select: none;
+  }
+  .row { display: flex; align-items: center; gap: 6px; margin-bottom: 8px; }
+  .between { justify-content: space-between; }
+  .card {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 8px;
+    margin-bottom: 8px;
+  }
+  .badge {
+    display: inline-flex; align-items: center; gap: 4px;
+    padding: 2px 7px; border-radius: 999px; font-size: 11px; font-weight: 600;
+    background: #333642; color: var(--muted);
+  }
+  .badge.live { background: rgba(239,68,68,.2); color: #fca5a5; }
+  .badge.ok { background: rgba(34,197,94,.18); color: #86efac; }
+  .badge.warn { background: rgba(245,158,11,.18); color: #fcd34d; }
+  .dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+  .label { font-size: 11px; color: var(--muted); margin-bottom: 4px; display: flex; justify-content: space-between; }
+  .zoom-val { color: var(--text); font-weight: 700; font-size: 13px; }
+  .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px; margin-bottom: 8px; }
+  button {
+    border: 1px solid var(--border);
+    background: #323542;
+    color: var(--text);
+    border-radius: 5px;
+    padding: 6px 8px;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background .12s, border-color .12s;
+  }
+  button:hover { background: #3d4151; }
+  button.active { background: var(--accent); border-color: #60a5fa; color: #fff; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; width: 100%; }
+  button.primary:hover { background: #2563eb; }
+  button.live-btn { background: var(--red); border-color: var(--red); color: #fff; }
+  button.start-btn { background: var(--green); border-color: var(--green); color: #0b1610; }
+  input[type=range] {
+    width: 100%; accent-color: var(--accent); cursor: pointer;
+  }
+  .scene-name { font-weight: 700; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .telemetry {
+    display: flex; justify-content: space-between; color: var(--muted); font-size: 11px;
+    border-top: 1px solid var(--border); padding-top: 6px; margin-top: 6px;
+  }
+  a.link { color: #93c5fd; text-decoration: none; font-size: 11px; }
+  a.link:hover { text-decoration: underline; }
+</style>
+</head>
+<body>
+  <div class="row between">
+    <span id="streamBadge" class="badge"><span class="dot"></span><span id="streamText">PARADO</span></span>
+    <span id="obsBadge" class="badge warn"><span class="dot"></span><span id="obsText">OBS</span></span>
+    <a class="link" href="/config" target="_blank">Config</a>
+  </div>
+
+  <div class="card">
+    <div class="label">
+      <span>Lente / Zoom</span>
+      <span class="zoom-val" id="zoomLabel">1.00x</span>
+    </div>
+    <div class="grid" id="zoomPresets">
+      <button data-z="0.6">0.6x</button>
+      <button data-z="1.0">1.0x</button>
+      <button data-z="1.5">1.5x</button>
+      <button data-z="2.0">2.0x</button>
+      <button data-z="3.2">3.2x</button>
+      <button data-z="5.0">5.0x</button>
+    </div>
+    <input id="zoomSlider" type="range" min="0.6" max="10" step="0.05" value="1.0">
+  </div>
+
+  <div class="card">
+    <div class="label">
+      <span>Cena OBS (<span id="triggerMode">PROGRAM</span>)</span>
+      <span id="sceneSavedHint" style="color:#86efac;"></span>
+    </div>
+    <div class="row between" style="margin-bottom:6px;">
+      <span class="scene-name" id="activeScene">—</span>
+    </div>
+    <button id="btnSaveScene" class="primary">Salvar zoom nesta cena</button>
+  </div>
+
+  <div class="card">
+    <div class="label"><span>Travas de Imagem</span></div>
+    <div class="grid" style="margin-bottom:0;">
+      <button id="btnAe">AE Auto</button>
+      <button id="btnAwb">AWB Auto</button>
+      <button id="btnAf">AF Auto</button>
+    </div>
+  </div>
+
+  <button id="btnStream" class="start-btn" style="width:100%; padding:8px;">Iniciar Stream SRT</button>
+
+  <div class="telemetry">
+    <span id="telBitrate">0.0 Mbps</span>
+    <span id="telFps">0 fps</span>
+    <span id="telBat">—%</span>
+    <span id="telTemp">—°C</span>
+  </div>
+
+<script>
+let state = {
+  streaming: false,
+  minZoom: 0.6,
+  maxZoom: 10,
+  currentZoom: 1.0,
+  aeLocked: false,
+  awbLocked: false,
+  afLocked: false,
+  activeScene: '',
+  presets: {}
+};
+let sliderTimer = null;
+let dragging = false;
+
+async function api(path, body) {
+  const opts = body !== undefined ? {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body)
+  } : { method: 'GET' };
+  const res = await fetch(path, opts);
+  return res.json();
+}
+
+function updateZoomUi(z) {
+  document.getElementById('zoomLabel').textContent = Number(z).toFixed(2) + 'x';
+  if (!dragging) document.getElementById('zoomSlider').value = z;
+  document.querySelectorAll('#zoomPresets button').forEach(btn => {
+    const bz = parseFloat(btn.dataset.z);
+    btn.classList.toggle('active', Math.abs(bz - z) < 0.08);
+  });
+}
+
+async function refresh() {
+  try {
+    const data = await api('/api/status');
+    state.streaming = data.streaming;
+    state.minZoom = data.minZoom;
+    state.maxZoom = data.maxZoom;
+    state.currentZoom = data.currentZoom;
+    state.aeLocked = data.aeLocked;
+    state.awbLocked = data.awbLocked;
+    state.afLocked = data.afLocked;
+    state.presets = data.presets || {};
+
+    const mode = data.config.sceneTriggerMode || 'PROGRAM';
+    state.activeScene = mode === 'PREVIEW'
+      ? (data.currentPreviewScene || data.currentProgramScene || '')
+      : (data.currentProgramScene || '');
+
+    const slider = document.getElementById('zoomSlider');
+    slider.min = data.minZoom;
+    slider.max = data.maxZoom;
+    updateZoomUi(data.currentZoom);
+
+    const sb = document.getElementById('streamBadge');
+    const st = data.statusText || '';
+    const isConnecting = data.streaming && st.startsWith('Conectando');
+    if (isConnecting) {
+      sb.className = 'badge warn';
+      document.getElementById('streamText').textContent = st;
+    } else if (data.streaming) {
+      sb.className = 'badge live';
+      document.getElementById('streamText').textContent = 'AO VIVO';
+    } else {
+      sb.className = 'badge ' + ((st.startsWith('Falha') || st.startsWith('Erro')) ? 'warn' : '');
+      document.getElementById('streamText').textContent = st || 'PARADO';
+    }
+
+    const ob = document.getElementById('obsBadge');
+    ob.className = 'badge ' + (data.obsConnected ? 'ok' : 'warn');
+    document.getElementById('obsText').textContent = data.obsConnected ? 'OBS OK' : 'OBS OFF';
+
+    document.getElementById('triggerMode').textContent = mode;
+    document.getElementById('activeScene').textContent = state.activeScene || 'Nenhuma cena';
+    const preset = state.activeScene ? state.presets[state.activeScene] : null;
+    document.getElementById('sceneSavedHint').textContent = preset ? `salvo: ${Number(preset.zoom).toFixed(2)}x` : '';
+
+    const ae = document.getElementById('btnAe');
+    ae.textContent = data.aeLocked ? 'AE Trav.' : 'AE Auto';
+    ae.classList.toggle('active', data.aeLocked);
+    const awb = document.getElementById('btnAwb');
+    awb.textContent = data.awbLocked ? 'AWB Trav.' : 'AWB Auto';
+    awb.classList.toggle('active', data.awbLocked);
+    const af = document.getElementById('btnAf');
+    af.textContent = data.afLocked ? 'AF Trav.' : 'AF Auto';
+    af.classList.toggle('active', data.afLocked);
+
+    const btnStream = document.getElementById('btnStream');
+    btnStream.textContent = data.streaming ? 'Parar Stream SRT' : 'Iniciar Stream SRT';
+    btnStream.className = data.streaming ? 'live-btn' : 'start-btn';
+
+    document.getElementById('telBitrate').textContent = (data.bitrateKbps / 1000).toFixed(1) + ' Mbps';
+    document.getElementById('telFps').textContent = (data.actualFps || 0) + ' fps';
+    document.getElementById('telBat').textContent = data.batteryPct >= 0 ? data.batteryPct + '%' : '—';
+    document.getElementById('telTemp').textContent = data.tempC ? data.tempC.toFixed(1) + '°C' : '—';
+  } catch (e) {
+    document.getElementById('streamText').textContent = 'OFFLINE';
+  }
+}
+
+document.querySelectorAll('#zoomPresets button').forEach(btn => {
+  btn.addEventListener('click', async () => {
+    const z = parseFloat(btn.dataset.z);
+    updateZoomUi(z);
+    await api('/api/zoom', { zoom: z });
+  });
+});
+
+const slider = document.getElementById('zoomSlider');
+slider.addEventListener('input', () => {
+  dragging = true;
+  const z = parseFloat(slider.value);
+  document.getElementById('zoomLabel').textContent = z.toFixed(2) + 'x';
+  clearTimeout(sliderTimer);
+  sliderTimer = setTimeout(() => api('/api/zoom', { zoom: z }), 60);
+});
+slider.addEventListener('change', async () => {
+  dragging = false;
+  await api('/api/zoom', { zoom: parseFloat(slider.value) });
+});
+
+document.getElementById('btnSaveScene').addEventListener('click', async () => {
+  if (!state.activeScene) return alert('Nenhuma cena do OBS ativa.');
+  await api('/api/preset/save', {
+    sceneName: state.activeScene,
+    zoom: state.currentZoom,
+    aeLock: state.aeLocked,
+    awbLock: state.awbLocked
+  });
+  refresh();
+});
+
+document.getElementById('btnAe').addEventListener('click', () => api('/api/locks', { aeLocked: !state.aeLocked }).then(refresh));
+document.getElementById('btnAwb').addEventListener('click', () => api('/api/locks', { awbLocked: !state.awbLocked }).then(refresh));
+document.getElementById('btnAf').addEventListener('click', () => api('/api/locks', { afLocked: !state.afLocked }).then(refresh));
+document.getElementById('btnStream').addEventListener('click', () => api('/api/stream', { start: !state.streaming }).then(refresh));
+
+refresh();
+setInterval(refresh, 800);
+</script>
+</body>
+</html>

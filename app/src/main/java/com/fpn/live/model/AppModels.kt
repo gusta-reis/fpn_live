@@ -1,0 +1,54 @@
+package com.fpn.live.model
+
+data class AppConfig(
+    val obsHost: String = "192.168.0.100",
+    val obsPort: Int = 4455,
+    val obsPassword: String = "",
+    val srtPort: Int = 19350,
+    val srtLatencyMs: Int = 120,
+    val webPort: Int = 18765,
+    val videoCodec: String = "H264", // "H264" or "H265"
+    val bitrateMbps: Int = 15,
+    val fps: Int = 60,
+    val iFrameIntervalSec: Int = 1,
+    val sceneTriggerMode: String = "PROGRAM", // "PROGRAM" or "PREVIEW"
+    val cameraId: String = "AUTO" // "AUTO", "0", "2", "4", "5", "6"
+) {
+    fun buildSrtUrl(): String {
+        return "srt://$obsHost:$srtPort/live"
+    }
+
+    fun buildObsListenerHint(): String {
+        val latencyUs = srtLatencyMs.coerceIn(40, 2000) * 1000
+        return "srt://0.0.0.0:$srtPort?mode=listener&transtype=live&latency=$latencyUs&tlpktdrop=1"
+    }
+}
+
+data class ScenePreset(
+    val zoom: Float = 1.0f,
+    val aeLock: Boolean = false,
+    val awbLock: Boolean = false
+)
+
+data class DeviceTelemetry(
+    val streaming: Boolean,
+    val statusText: String,
+    val obsConnected: Boolean,
+    val obsStatus: String,
+    val currentProgramScene: String,
+    val currentPreviewScene: String,
+    val obsScenes: List<String>,
+    val currentZoom: Float,
+    val minZoom: Float,
+    val maxZoom: Float,
+    val aeLocked: Boolean,
+    val awbLocked: Boolean,
+    val afLocked: Boolean,
+    val bitrateKbps: Long,
+    val actualFps: Int,
+    val batteryPct: Int,
+    val tempC: Float,
+    val ipAddress: String,
+    val cameraInfo: String,
+    val activeCameraMode: String
+)
