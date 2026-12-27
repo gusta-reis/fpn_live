@@ -92,7 +92,10 @@
   <div class="row between">
     <span id="streamBadge" class="badge"><span class="dot"></span><span id="streamText">PARADO</span></span>
     <span id="obsBadge" class="badge warn"><span class="dot"></span><span id="obsText">OBS</span></span>
-    <a class="link" href="/config" target="_blank">Config</a>
+    <span style="display:flex; align-items:center; gap:6px;">
+      <span style="font-size:10px; color:var(--muted);">v0.3</span>
+      <a class="link" href="/config" target="_blank">Config</a>
+    </span>
   </div>
 
   <div class="card">
@@ -140,8 +143,9 @@
   <div class="telemetry">
     <span id="telBitrate">0.0 Mbps</span>
     <span id="telFps">0 fps</span>
+    <span id="telQueue">Q: 0/24</span>
     <span id="telDrops">0 drops</span>
-    <span id="telBat">—%</span>
+    <span id="telBat">Bat —%</span>
     <span id="telTemp">—°C</span>
   </div>
 
@@ -277,17 +281,22 @@ async function refresh() {
     af.textContent = data.afLocked ? 'AF Trav.' : 'AF Auto';
     af.classList.toggle('active', data.afLocked);
 
+    const proto = (data.config && data.config.streamProtocol) || 'SRT';
     const btnStream = document.getElementById('btnStream');
-    btnStream.textContent = data.streaming ? 'Parar Stream SRT' : 'Iniciar Stream SRT';
+    btnStream.textContent = data.streaming ? `Parar Stream ${proto}` : `Iniciar Stream ${proto}`;
     btnStream.className = data.streaming ? 'live-btn' : 'start-btn';
 
     document.getElementById('telBitrate').textContent = (data.bitrateKbps / 1000).toFixed(1) + ' Mbps';
     document.getElementById('telFps').textContent = (data.actualFps || 0) + ' fps';
+    const q = data.cacheItems || 0;
+    const qEl = document.getElementById('telQueue');
+    qEl.textContent = `Q: ${q}/24`;
+    qEl.className = q >= 8 ? 'drop-warn' : '';
     const drops = data.droppedFrames || 0;
     const dropsEl = document.getElementById('telDrops');
     dropsEl.textContent = drops + (drops === 1 ? ' drop' : ' drops');
     dropsEl.className = drops === 0 ? '' : (drops < 10 ? 'drop-warn' : 'drop-bad');
-    document.getElementById('telBat').textContent = data.batteryPct >= 0 ? data.batteryPct + '%' : '—';
+    document.getElementById('telBat').textContent = data.batteryPct >= 0 ? 'Bat ' + data.batteryPct + '%' : 'Bat —';
     document.getElementById('telTemp').textContent = data.tempC ? data.tempC.toFixed(1) + '°C' : '—';
   } catch (e) {
     document.getElementById('streamText').textContent = 'OFFLINE';

@@ -98,6 +98,12 @@ class CameraStreamController(
     private var lastDroppedCount: Long = 0L
 
     @Volatile
+    private var lastRawBitrateBps: Long = 0L
+
+    @Volatile
+    private var lastBitrateSampleMs: Long = 0L
+
+    @Volatile
     private var previewPausedForDim: Boolean = false
 
     private var previewView: OpenGlView? = null
@@ -165,28 +171,31 @@ class CameraStreamController(
         }
 
         try {
-            // Video-only SRT stream with 60-frame queue so keyframes/micro-jitter do not drop P-frames mid-GOP
+            // Video-only stream with 24-frame ceiling (~400ms max at 60fps); GOP-aware flush triggers at 12 frames
             val client = genericStream.getStreamClient()
             client.setOnlyVideo(true)
-            client.resizeCache(60)
+            client.resizeCache(24)
             client.resetDroppedVideoFrames()
             lastDroppedCount = 0L
+            lastRawBitrateBps = 0L
+            lastBitrateSampleMs = 0L
         } catch (e: Exception) {
-            Log.w(TAG, "Não foi possível ajustar cliente SRT: ${e.message}")
+            Log.w(TAG, "Não foi possível ajustar cliente SRT/UDP: ${e.message}")
         }
 
-        val srtUrl = config.buildSrtUrl()
-        Log.i(TAG, "Iniciando SRT: $srtUrl (${config.videoCodec}, ${config.bitrateMbps}Mbps, ${config.fps}fps, GOP ${config.iFrameIntervalSec}s)")
+        val streamUrl = config.buildStreamUrl()
+        val proto = config.streamProtocol.uppercase()
+        Log.i(TAG, "Iniciando $proto: $streamUrl (${config.videoCodec}, ${config.bitrateMbps}Mbps, ${config.fps}fps, GOP ${config.iFrameIntervalSec}s)")
         return try {
-            statusText = "Conectando SRT..."
-            genericStream.startStream(srtUrl)
+            statusText = "Conectando $proto..."
+            genericStream.startStream(streamUrl)
             lastConfig = config
             onStateChanged()
             true
         } catch (e: Exception) {
-            Log.e(TAG, "Erro ao iniciar SRT", e)
+            Log.e(TAG, "Erro ao iniciar $proto", e)
             isStreaming = false
-            statusText = "Erro SRT: ${e.message}"
+            statusText = "Erro $proto: ${e.message}"
             onStateChanged()
             false
         }
@@ -202,6 +211,8 @@ class CameraStreamController(
         bitrateKbps = 0L
         actualFps = 0
         lastDroppedCount = 0L
+        lastRawBitrateBps = 0L
+        lastBitrateSampleMs = 0L
         val view = previewView
         if (!previewPausedForDim && view != null && !genericStream.isOnPreview) {
             try {
@@ -525,7 +536,32 @@ class CameraStreamController(
     }
 
     override fun onNewBitrate(bitrate: Long) {
-        bitrateKbps = bitrate / 1000L
+        val now = System.currentTimeMillis()
+        val prevRaw = lastRawBitrateBps
+        val prevMs = lastBitrateSampleMs
+        val targetBps = (lastConfig?.bitrateMbps ?: 15) * 1_000_000L
+        // Workaround for RootEncoder 2.5.x SrtSender accumulating bytesSend monotonically:
+        // convert to per-second delta when reported value exceeds 1.4x target and grows monotonically.
+        val effectiveBps = if (prevRaw > 0L && prevMs > 0L && bitrate >= prevRaw && bitrate > (targetBps * 14L) / 10L) {
+            val dtMs = (now - prevMs).coerceAtLeast(200L)
+            ((bitrate - prevRaw) * 1000L) / dtMs
+        } else {
+            bitrate
+        }
+        lastRawBitrateBps = bitrate
+        lastBitrateSampleMs = now
+        bitrateKbps = (effectiveBps / 1000L).coerceAtLeast(0L)
+
+        val queued = cacheItems
+        if (queued >= FLUSH_QUEUE_THRESHOLD) {
+            Log.w(TAG, "GOP-aware flush: fila em $queued frames, limpando e pedindo keyframe")
+            try {
+                genericStream.getStreamClient().clearCache()
+                genericStream.requestKeyframe()
+            } catch (_: Exception) {
+            }
+            return
+        }
         val currentDropped = droppedFrames
         if (currentDropped > lastDroppedCount) {
             lastDroppedCount = currentDropped
@@ -556,5 +592,6 @@ class CameraStreamController(
 
     companion object {
         private const val TAG = "CameraStreamController"
+        private const val FLUSH_QUEUE_THRESHOLD = 12
     }
 }

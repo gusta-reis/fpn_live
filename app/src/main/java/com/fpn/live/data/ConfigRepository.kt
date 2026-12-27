@@ -29,7 +29,10 @@ class ConfigRepository(context: Context) {
                 sceneTriggerMode = json.optString("sceneTriggerMode", "PROGRAM").uppercase().let {
                     if (it == "PREVIEW") "PREVIEW" else "PROGRAM"
                 },
-                cameraId = json.optString("cameraId", "AUTO").trim().ifEmpty { "AUTO" }
+                cameraId = json.optString("cameraId", "AUTO").trim().ifEmpty { "AUTO" },
+                streamProtocol = json.optString("streamProtocol", "SRT").uppercase().let {
+                    if (it == "UDP") "UDP" else "SRT"
+                }
             )
         } catch (_: Exception) {
             AppConfig()
@@ -50,6 +53,7 @@ class ConfigRepository(context: Context) {
             put("iFrameIntervalSec", config.iFrameIntervalSec.coerceIn(1, 4))
             put("sceneTriggerMode", if (config.sceneTriggerMode == "PREVIEW") "PREVIEW" else "PROGRAM")
             put("cameraId", config.cameraId.trim().ifEmpty { "AUTO" })
+            put("streamProtocol", if (config.streamProtocol.equals("UDP", ignoreCase = true)) "UDP" else "SRT")
         }
         prefs.edit().putString(KEY_CONFIG, json.toString()).apply()
     }

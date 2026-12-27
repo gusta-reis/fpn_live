@@ -107,16 +107,23 @@
     <h2>Rede, SRT e Portas Dedicadas</h2>
     <div class="grid">
       <div>
+        <label>Protocolo de Vídeo</label>
+        <select id="streamProtocol">
+          <option value="SRT">SRT (com retransmissão — recomendado p/ Wi-Fi)</option>
+          <option value="UDP">UDP MPEG-TS (menor CPU e latência fixa em rede limpa)</option>
+        </select>
+      </div>
+      <div>
         <label>IP do PC (OBS)</label>
         <input id="obsHost" type="text" placeholder="192.168.0.100">
       </div>
       <div>
-        <label>Porta Vídeo SRT (UDP)</label>
+        <label>Porta Vídeo SRT/UDP (UDP)</label>
         <input id="srtPort" type="number" min="1024" max="65535" value="19350">
       </div>
       <div>
         <label>Latência SRT fixa (ms)</label>
-        <input id="srtLatencyMs" type="number" min="40" max="2000" value="120">
+        <input id="srtLatencyMs" type="number" min="40" max="2000" value="200">
       </div>
       <div>
         <label>Porta Web / Dock (TCP)</label>
@@ -126,6 +133,13 @@
     <div style="margin-top:12px;">
       <label>URL para colar na Fonte de Mídia do OBS (Buffering de Rede = 0 MB):</label>
       <pre id="obsListenerUrl">—</pre>
+    </div>
+    <div style="margin-top:10px;">
+      <label>Opções do FFmpeg no OBS (evita buffer acumulado de ~800ms):</label>
+      <pre>fflags=nobuffer flags=low_delay analyzeduration=0 probesize=32768</pre>
+    </div>
+    <div style="margin-top:10px; font-size:12px; color:#9ca3af;">
+      Dica térmica (2h de culto): use <strong>H.265 (HEVC) em 8–10 Mbps</strong> + botão <strong>Tela Escura</strong> no celular (pausa o preview na GPU mantendo o stream ativo).
     </div>
   </div>
 
@@ -188,6 +202,7 @@ async function load() {
   document.getElementById('fps').value = String(c.fps);
   document.getElementById('iFrameIntervalSec').value = String(c.iFrameIntervalSec);
   document.getElementById('cameraId').value = c.cameraId || 'AUTO';
+  document.getElementById('streamProtocol').value = c.streamProtocol || 'SRT';
   document.getElementById('obsHost').value = c.obsHost;
   document.getElementById('srtPort').value = c.srtPort;
   document.getElementById('srtLatencyMs').value = c.srtLatencyMs;
@@ -233,6 +248,7 @@ document.getElementById('btnSaveConfig').addEventListener('click', async () => {
     fps: parseInt(document.getElementById('fps').value, 10),
     iFrameIntervalSec: parseInt(document.getElementById('iFrameIntervalSec').value, 10),
     cameraId: document.getElementById('cameraId').value,
+    streamProtocol: document.getElementById('streamProtocol').value,
     obsHost: document.getElementById('obsHost').value.trim(),
     srtPort: parseInt(document.getElementById('srtPort').value, 10),
     srtLatencyMs: parseInt(document.getElementById('srtLatencyMs').value, 10),

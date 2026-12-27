@@ -12,13 +12,23 @@ data class AppConfig(
     val fps: Int = 60,
     val iFrameIntervalSec: Int = 1,
     val sceneTriggerMode: String = "PROGRAM", // "PROGRAM" or "PREVIEW"
-    val cameraId: String = "AUTO" // "AUTO", "0", "2", "4", "5", "6"
+    val cameraId: String = "AUTO", // "AUTO", "0", "2", "4", "5", "6"
+    val streamProtocol: String = "SRT" // "SRT" or "UDP"
 ) {
-    fun buildSrtUrl(): String {
-        return "srt://$obsHost:$srtPort/live"
+    fun buildStreamUrl(): String {
+        return if (streamProtocol.equals("UDP", ignoreCase = true)) {
+            "udp://$obsHost:$srtPort"
+        } else {
+            "srt://$obsHost:$srtPort/live"
+        }
     }
 
+    fun buildSrtUrl(): String = buildStreamUrl()
+
     fun buildObsListenerHint(): String {
+        if (streamProtocol.equals("UDP", ignoreCase = true)) {
+            return "udp://0.0.0.0:$srtPort?fifo_size=65536&overrun_nonfatal=1"
+        }
         val latencyUs = srtLatencyMs.coerceIn(40, 2000) * 1000
         return "srt://0.0.0.0:$srtPort?mode=listener&transtype=live&latency=$latencyUs&tlpktdrop=1"
     }

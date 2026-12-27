@@ -11,8 +11,8 @@ android {
         applicationId = "com.fpn.live"
         minSdk = 30
         targetSdk = 34
-        versionCode = 2
-        versionName = "0.2.0"
+        versionCode = 3
+        versionName = "0.3.0"
     }
 
     buildTypes {
@@ -54,7 +54,7 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
 
     // Video streaming over SRT with Camera2 + MediaCodec hardware encoder
-    implementation("com.github.pedroSG94.RootEncoder:library:2.5.4")
+    implementation("com.github.pedroSG94.RootEncoder:library:2.5.9")
 
     // OBS WebSocket v5 client
     implementation("com.squareup.okhttp3:okhttp:4.12.0")

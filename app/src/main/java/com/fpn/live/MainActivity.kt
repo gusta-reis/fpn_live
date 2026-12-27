@@ -161,7 +161,7 @@ class MainActivity : AppCompatActivity(),
         }
         binding.tvZoom.text = String.format(Locale.US, "%.2fx | %s %dfps %dM",
             cameraController.currentZoom, cfg.videoCodec, cfg.fps, cfg.bitrateMbps)
-        binding.tvUrls.text = "Dock: http://$ip:${cfg.webPort}/dock  |  Config: http://$ip:${cfg.webPort}/config  |  SRT -> ${cfg.obsHost}:${cfg.srtPort}"
+        binding.tvUrls.text = "Dock: http://$ip:${cfg.webPort}/dock  |  Config: http://$ip:${cfg.webPort}/config  |  ${cfg.streamProtocol} -> ${cfg.obsHost}:${cfg.srtPort}"
 
         val streaming = cameraController.isStreamActive
         binding.btnStreamToggle.text = if (streaming) "PARAR STREAM" else "INICIAR STREAM"
@@ -290,6 +290,7 @@ class MainActivity : AppCompatActivity(),
             config.obsHost != previous.obsHost ||
                 config.srtPort != previous.srtPort ||
                 config.srtLatencyMs != previous.srtLatencyMs ||
+                config.streamProtocol != previous.streamProtocol ||
                 cameraNeedsReload
             )
         if (streamNeedsRestart) {

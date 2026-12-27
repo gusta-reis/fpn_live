@@ -129,7 +129,10 @@ class ControlWebServer(
             sceneTriggerMode = body.optString("sceneTriggerMode", cur.sceneTriggerMode).uppercase().let {
                 if (it == "PREVIEW") "PREVIEW" else "PROGRAM"
             },
-            cameraId = body.optString("cameraId", cur.cameraId).trim().ifEmpty { "AUTO" }
+            cameraId = body.optString("cameraId", cur.cameraId).trim().ifEmpty { "AUTO" },
+            streamProtocol = body.optString("streamProtocol", cur.streamProtocol).uppercase().let {
+                if (it == "UDP") "UDP" else "SRT"
+            }
         )
         handler.onUpdateConfig(updated)
         return jsonResponse(JSONObject().put("ok", true).put("restartRequired", updated.webPort != cur.webPort))
@@ -165,7 +168,8 @@ class ControlWebServer(
             .put("iFrameIntervalSec", cfg.iFrameIntervalSec)
             .put("sceneTriggerMode", cfg.sceneTriggerMode)
             .put("cameraId", cfg.cameraId)
-            .put("srtUrl", cfg.buildSrtUrl())
+            .put("streamProtocol", cfg.streamProtocol)
+            .put("srtUrl", cfg.buildStreamUrl())
             .put("obsListenerUrl", cfg.buildObsListenerHint())
 
         return JSONObject()
