@@ -66,10 +66,23 @@
   input[type=range] {
     width: 100%; accent-color: var(--accent); cursor: pointer;
   }
+  select {
+    width: 100%;
+    background: #1e1f26;
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 5px;
+    padding: 5px 7px;
+    font-size: 12px;
+    margin-bottom: 6px;
+  }
+  .scene-meta { font-size: 11px; color: var(--muted); margin-bottom: 5px; line-height: 1.35; }
   .scene-name { font-weight: 700; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .drop-warn { color: #fcd34d; font-weight: 700; }
+  .drop-bad { color: #fca5a5; font-weight: 700; }
   .telemetry {
-    display: flex; justify-content: space-between; color: var(--muted); font-size: 11px;
-    border-top: 1px solid var(--border); padding-top: 6px; margin-top: 6px;
+    display: flex; justify-content: space-between; color: var(--muted); font-size: 10.5px;
+    border-top: 1px solid var(--border); padding-top: 6px; margin-top: 6px; gap: 4px; flex-wrap: wrap;
   }
   a.link { color: #93c5fd; text-decoration: none; font-size: 11px; }
   a.link:hover { text-decoration: underline; }
@@ -100,12 +113,16 @@
 
   <div class="card">
     <div class="label">
-      <span>Cena OBS (<span id="triggerMode">PROGRAM</span>)</span>
+      <span>Cena OBS (gatilho: <span id="triggerMode">PROGRAM</span>)</span>
       <span id="sceneSavedHint" style="color:#86efac;"></span>
     </div>
-    <div class="row between" style="margin-bottom:6px;">
-      <span class="scene-name" id="activeScene">—</span>
+    <div class="scene-meta">
+      <div>PGM: <strong id="pgmScene" style="color:var(--text);">—</strong></div>
+      <div id="pvwRow" style="display:none;">PVW: <strong id="pvwScene" style="color:#93c5fd;">—</strong></div>
     </div>
+    <select id="sceneSelect">
+      <option value="">Seguir cena ativa (Auto)</option>
+    </select>
     <button id="btnSaveScene" class="primary">Salvar zoom nesta cena</button>
   </div>
 
@@ -123,6 +140,7 @@
   <div class="telemetry">
     <span id="telBitrate">0.0 Mbps</span>
     <span id="telFps">0 fps</span>
+    <span id="telDrops">0 drops</span>
     <span id="telBat">—%</span>
     <span id="telTemp">—°C</span>
   </div>
@@ -137,10 +155,14 @@ let state = {
   awbLocked: false,
   afLocked: false,
   activeScene: '',
-  presets: {}
+  presets: {},
+  obsScenes: []
 };
 let sliderTimer = null;
 let dragging = false;
+let lastZoomSentAt = 0;
+let saveFlashTimer = null;
+let lastScenesSig = '';
 
 async function api(path, body) {
   const opts = body !== undefined ? {
@@ -150,6 +172,32 @@ async function api(path, body) {
   } : { method: 'GET' };
   const res = await fetch(path, opts);
   return res.json();
+}
+
+function getTargetScene() {
+  const sel = document.getElementById('sceneSelect').value;
+  return sel || state.activeScene || '';
+}
+
+function syncSceneSelect(scenes, presets) {
+  const sig = JSON.stringify({ scenes, presets });
+  if (sig === lastScenesSig) return;
+  lastScenesSig = sig;
+  const select = document.getElementById('sceneSelect');
+  const prev = select.value;
+  select.innerHTML = '';
+  const autoOpt = document.createElement('option');
+  autoOpt.value = '';
+  autoOpt.textContent = 'Seguir cena ativa (Auto)';
+  select.appendChild(autoOpt);
+  for (const s of scenes) {
+    const opt = document.createElement('option');
+    opt.value = s;
+    const p = presets[s];
+    opt.textContent = p ? `${s} (★ ${Number(p.zoom).toFixed(2)}x)` : s;
+    select.appendChild(opt);
+  }
+  if (prev && scenes.includes(prev)) select.value = prev;
 }
 
 function updateZoomUi(z) {
@@ -167,11 +215,16 @@ async function refresh() {
     state.streaming = data.streaming;
     state.minZoom = data.minZoom;
     state.maxZoom = data.maxZoom;
-    state.currentZoom = data.currentZoom;
+    // Avoid overwriting zoom immediately after user interaction before server responds
+    if (!dragging && (Date.now() - lastZoomSentAt) > 350) {
+      state.currentZoom = data.currentZoom;
+      updateZoomUi(data.currentZoom);
+    }
     state.aeLocked = data.aeLocked;
     state.awbLocked = data.awbLocked;
     state.afLocked = data.afLocked;
     state.presets = data.presets || {};
+    state.obsScenes = data.obsScenes || [];
 
     const mode = data.config.sceneTriggerMode || 'PROGRAM';
     state.activeScene = mode === 'PREVIEW'
@@ -181,7 +234,6 @@ async function refresh() {
     const slider = document.getElementById('zoomSlider');
     slider.min = data.minZoom;
     slider.max = data.maxZoom;
-    updateZoomUi(data.currentZoom);
 
     const sb = document.getElementById('streamBadge');
     const st = data.statusText || '';
@@ -202,8 +254,17 @@ async function refresh() {
     document.getElementById('obsText').textContent = data.obsConnected ? 'OBS OK' : 'OBS OFF';
 
     document.getElementById('triggerMode').textContent = mode;
-    document.getElementById('activeScene').textContent = state.activeScene || 'Nenhuma cena';
-    const preset = state.activeScene ? state.presets[state.activeScene] : null;
+    document.getElementById('pgmScene').textContent = data.currentProgramScene || '—';
+    const pvwRow = document.getElementById('pvwRow');
+    if (data.currentPreviewScene) {
+      pvwRow.style.display = 'block';
+      document.getElementById('pvwScene').textContent = data.currentPreviewScene;
+    } else {
+      pvwRow.style.display = 'none';
+    }
+    syncSceneSelect(state.obsScenes, state.presets);
+    const targetScene = getTargetScene();
+    const preset = targetScene ? state.presets[targetScene] : null;
     document.getElementById('sceneSavedHint').textContent = preset ? `salvo: ${Number(preset.zoom).toFixed(2)}x` : '';
 
     const ae = document.getElementById('btnAe');
@@ -222,6 +283,10 @@ async function refresh() {
 
     document.getElementById('telBitrate').textContent = (data.bitrateKbps / 1000).toFixed(1) + ' Mbps';
     document.getElementById('telFps').textContent = (data.actualFps || 0) + ' fps';
+    const drops = data.droppedFrames || 0;
+    const dropsEl = document.getElementById('telDrops');
+    dropsEl.textContent = drops + (drops === 1 ? ' drop' : ' drops');
+    dropsEl.className = drops === 0 ? '' : (drops < 10 ? 'drop-warn' : 'drop-bad');
     document.getElementById('telBat').textContent = data.batteryPct >= 0 ? data.batteryPct + '%' : '—';
     document.getElementById('telTemp').textContent = data.tempC ? data.tempC.toFixed(1) + '°C' : '—';
   } catch (e) {
@@ -232,8 +297,11 @@ async function refresh() {
 document.querySelectorAll('#zoomPresets button').forEach(btn => {
   btn.addEventListener('click', async () => {
     const z = parseFloat(btn.dataset.z);
+    state.currentZoom = z;
+    lastZoomSentAt = Date.now();
     updateZoomUi(z);
-    await api('/api/zoom', { zoom: z });
+    const res = await api('/api/zoom', { zoom: z });
+    if (res && typeof res.zoom === 'number') state.currentZoom = res.zoom;
   });
 });
 
@@ -241,23 +309,41 @@ const slider = document.getElementById('zoomSlider');
 slider.addEventListener('input', () => {
   dragging = true;
   const z = parseFloat(slider.value);
+  state.currentZoom = z;
+  lastZoomSentAt = Date.now();
   document.getElementById('zoomLabel').textContent = z.toFixed(2) + 'x';
   clearTimeout(sliderTimer);
   sliderTimer = setTimeout(() => api('/api/zoom', { zoom: z }), 60);
 });
 slider.addEventListener('change', async () => {
   dragging = false;
-  await api('/api/zoom', { zoom: parseFloat(slider.value) });
+  const z = parseFloat(slider.value);
+  state.currentZoom = z;
+  lastZoomSentAt = Date.now();
+  const res = await api('/api/zoom', { zoom: z });
+  if (res && typeof res.zoom === 'number') state.currentZoom = res.zoom;
+});
+
+document.getElementById('sceneSelect').addEventListener('change', () => {
+  const target = getTargetScene();
+  const preset = target ? state.presets[target] : null;
+  document.getElementById('sceneSavedHint').textContent = preset ? `salvo: ${Number(preset.zoom).toFixed(2)}x` : '';
 });
 
 document.getElementById('btnSaveScene').addEventListener('click', async () => {
-  if (!state.activeScene) return alert('Nenhuma cena do OBS ativa.');
+  const targetScene = getTargetScene();
+  if (!targetScene) return alert('Nenhuma cena do OBS selecionada.');
+  const btn = document.getElementById('btnSaveScene');
   await api('/api/preset/save', {
-    sceneName: state.activeScene,
+    sceneName: targetScene,
     zoom: state.currentZoom,
     aeLock: state.aeLocked,
-    awbLock: state.awbLocked
+    awbLock: state.awbLocked,
+    afLock: state.afLocked
   });
+  btn.textContent = `Salvo em "${targetScene}" (${Number(state.currentZoom).toFixed(2)}x)!`;
+  clearTimeout(saveFlashTimer);
+  saveFlashTimer = setTimeout(() => { btn.textContent = 'Salvar zoom nesta cena'; }, 1800);
   refresh();
 });
 

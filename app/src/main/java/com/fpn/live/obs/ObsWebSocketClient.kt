@@ -135,8 +135,8 @@ class ObsWebSocketClient(
     private fun handleHello(ws: WebSocket, data: JSONObject) {
         val identifyData = JSONObject().apply {
             put("rpcVersion", 1)
-            // EventSubscription::Scenes = 1 << 2 = 4
-            put("eventSubscriptions", 4)
+            // EventSubscription::Scenes (1 << 2 = 4) | EventSubscription::Ui (1 << 10 = 1024)
+            put("eventSubscriptions", 4 or 1024)
         }
 
         val authObj = data.optJSONObject("authentication")
@@ -169,11 +169,11 @@ class ObsWebSocketClient(
 
         when (eventType) {
             "CurrentProgramSceneChanged" -> {
-                val scene = eventData.optString("sceneName")
+                val scene = eventData.optString("sceneName").trim()
                 if (scene.isNotEmpty()) listener.onSceneChanged(scene, true)
             }
             "CurrentPreviewSceneChanged" -> {
-                val scene = eventData.optString("sceneName")
+                val scene = eventData.optString("sceneName").trim()
                 if (scene.isNotEmpty()) listener.onSceneChanged(scene, false)
             }
             "SceneListChanged" -> {
@@ -193,19 +193,19 @@ class ObsWebSocketClient(
             "GetSceneList" -> {
                 val scenes = parseScenes(responseData.optJSONArray("scenes"))
                 listener.onSceneListUpdated(scenes)
-                val currentProgram = responseData.optString("currentProgramSceneName")
+                val currentProgram = responseData.optString("currentProgramSceneName").trim()
                 if (currentProgram.isNotEmpty()) listener.onSceneChanged(currentProgram, true)
-                val currentPreview = responseData.optString("currentPreviewSceneName")
+                val currentPreview = responseData.optString("currentPreviewSceneName").trim()
                 if (currentPreview.isNotEmpty()) listener.onSceneChanged(currentPreview, false)
             }
             "GetCurrentProgramScene" -> {
                 val scene = responseData.optString("currentProgramSceneName")
-                    .ifEmpty { responseData.optString("sceneName") }
+                    .ifEmpty { responseData.optString("sceneName") }.trim()
                 if (scene.isNotEmpty()) listener.onSceneChanged(scene, true)
             }
             "GetCurrentPreviewScene" -> {
                 val scene = responseData.optString("currentPreviewSceneName")
-                    .ifEmpty { responseData.optString("sceneName") }
+                    .ifEmpty { responseData.optString("sceneName") }.trim()
                 if (scene.isNotEmpty()) listener.onSceneChanged(scene, false)
             }
         }
@@ -227,7 +227,7 @@ class ObsWebSocketClient(
         val list = mutableListOf<String>()
         for (i in 0 until arr.length()) {
             val item = arr.optJSONObject(i) ?: continue
-            val name = item.optString("sceneName")
+            val name = item.optString("sceneName").trim()
             if (name.isNotEmpty()) list.add(name)
         }
         // OBS returns scenes bottom-to-top; reverse for natural top-to-bottom UI order

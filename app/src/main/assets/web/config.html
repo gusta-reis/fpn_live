@@ -157,7 +157,7 @@
   <div class="card">
     <h2>Presets de Zoom por Cena do OBS</h2>
     <table>
-      <thead><tr><th>Cena</th><th>Zoom</th><th>AE/AWB</th><th>Ações</th></tr></thead>
+      <thead><tr><th>Cena</th><th>Zoom</th><th>AE/AWB/AF</th><th>Ações</th></tr></thead>
       <tbody id="presetsBody"><tr><td colspan="4" style="color:#9ca3af;">Nenhum preset salvo ainda. Use o painel /dock para salvar.</td></tr></tbody>
     </table>
   </div>
@@ -206,7 +206,7 @@ async function load() {
     tbody.innerHTML = '';
     for (const [scene, p] of entries) {
       const tr = document.createElement('tr');
-      const locks = [p.aeLock ? 'AE' : null, p.awbLock ? 'AWB' : null].filter(Boolean).join(', ') || 'Auto';
+      const locks = [p.aeLock ? 'AE' : null, p.awbLock ? 'AWB' : null, p.afLock ? 'AF' : null].filter(Boolean).join(', ') || 'Auto';
       tr.innerHTML = `<td>${escapeHtml(scene)}</td><td>${Number(p.zoom).toFixed(2)}x</td><td>${locks}</td>
         <td>
           <button class="secondary" style="padding:4px 8px; margin-right:6px;" data-test="${Number(p.zoom)}">Testar</button>

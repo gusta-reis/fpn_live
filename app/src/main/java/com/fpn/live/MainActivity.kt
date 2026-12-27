@@ -122,6 +122,7 @@ class MainActivity : AppCompatActivity(),
         lp.screenBrightness = if (enabled) 0.01f else WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
         window.attributes = lp
         binding.dimOverlay.visibility = if (enabled) View.VISIBLE else View.GONE
+        cameraController.setPreviewDimmed(enabled)
     }
 
     private fun startWebServer(port: Int) {
@@ -177,10 +178,8 @@ class MainActivity : AppCompatActivity(),
         val shouldApply = (trigger == "PROGRAM" && isProgram) || (trigger == "PREVIEW" && !isProgram)
         if (!shouldApply) return
 
-        val preset = presets[sceneName] ?: return
-        cameraController.applyZoom(preset.zoom)
-        cameraController.setExposureLock(preset.aeLock)
-        cameraController.setWhiteBalanceLock(preset.awbLock)
+        val preset = presets[sceneName.trim()] ?: return
+        cameraController.applyPreset(preset)
     }
 
     // ObsWebSocketClient.Listener
@@ -227,6 +226,8 @@ class MainActivity : AppCompatActivity(),
             afLocked = cameraController.afLocked,
             bitrateKbps = cameraController.bitrateKbps,
             actualFps = cameraController.actualFps,
+            droppedFrames = cameraController.droppedFrames,
+            cacheItems = cameraController.cacheItems,
             batteryPct = battery,
             tempC = tempC,
             ipAddress = cameraController.getLocalIpAddress(),

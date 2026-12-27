@@ -37,6 +37,10 @@ class XiaomiCamera2Source(
     private var isHighSpeedSession: Boolean = false
 
     @Volatile
+    var isHighSpeedActive: Boolean = false
+        private set
+
+    @Volatile
     var preferredCameraId: String = "AUTO"
 
     @Volatile
@@ -122,6 +126,7 @@ class XiaomiCamera2Source(
         }
         captureSession = null
         isHighSpeedSession = false
+        isHighSpeedActive = false
 
         try {
             cameraDevice?.close()
@@ -167,6 +172,16 @@ class XiaomiCamera2Source(
     fun setAfLock(locked: Boolean) {
         afLocked = locked
         updateRepeatingRequest()
+    }
+
+    fun applyPreset(zoom: Float, ae: Boolean, awb: Boolean, af: Boolean): Float {
+        val clamped = zoom.coerceIn(minZoom, maxZoom)
+        currentZoom = clamped
+        aeLocked = ae
+        awbLocked = awb
+        afLocked = af
+        updateRepeatingRequest()
+        return clamped
     }
 
     fun refreshZoomRange() {
@@ -252,6 +267,7 @@ class XiaomiCamera2Source(
                         }
                         captureSession = session
                         isHighSpeedSession = false
+                        isHighSpeedActive = false
                         activeFpsRange = fpsRange
                         activeSessionMode = "60fps (opMode 0x8004)"
                         Log.i(TAG, "Sessão 60fps opMode 0x8004 configurada no ID $activeCameraId")
@@ -306,6 +322,7 @@ class XiaomiCamera2Source(
                         }
                         captureSession = session
                         isHighSpeedSession = true
+                        isHighSpeedActive = true
                         activeFpsRange = hsRange
                         activeSessionMode = "60fps (HS ${hsRange.lower}-${hsRange.upper})"
                         Log.i(TAG, "Sessão HighSpeed $hsRange configurada no ID $activeCameraId")
@@ -348,6 +365,7 @@ class XiaomiCamera2Source(
                         }
                         captureSession = session
                         isHighSpeedSession = false
+                        isHighSpeedActive = false
                         activeFpsRange = fpsRange
                         activeSessionMode = modeLabel
                         Log.i(TAG, "Sessão Regular $fpsRange configurada no ID $activeCameraId ($modeLabel)")

@@ -18,7 +18,7 @@ class ConfigRepository(context: Context) {
                 obsPort = json.optInt("obsPort", 4455).coerceIn(1, 65535),
                 obsPassword = json.optString("obsPassword", ""),
                 srtPort = json.optInt("srtPort", 19350).coerceIn(1024, 65535),
-                srtLatencyMs = json.optInt("srtLatencyMs", 120).coerceIn(40, 2000),
+                srtLatencyMs = json.optInt("srtLatencyMs", 200).coerceIn(40, 2000),
                 webPort = json.optInt("webPort", 18765).coerceIn(1024, 65535),
                 videoCodec = json.optString("videoCodec", "H264").uppercase().let {
                     if (it == "H265" || it == "HEVC") "H265" else "H264"
@@ -63,10 +63,11 @@ class ConfigRepository(context: Context) {
             while (keys.hasNext()) {
                 val scene = keys.next()
                 val obj = json.optJSONObject(scene) ?: continue
-                result[scene] = ScenePreset(
+                result[scene.trim()] = ScenePreset(
                     zoom = obj.optDouble("zoom", 1.0).toFloat(),
                     aeLock = obj.optBoolean("aeLock", false),
-                    awbLock = obj.optBoolean("awbLock", false)
+                    awbLock = obj.optBoolean("awbLock", false),
+                    afLock = obj.optBoolean("afLock", false)
                 )
             }
             result
@@ -76,15 +77,17 @@ class ConfigRepository(context: Context) {
     }
 
     fun savePreset(sceneName: String, preset: ScenePreset): Map<String, ScenePreset> {
+        val key = sceneName.trim()
         val mutable = loadPresets().toMutableMap()
-        mutable[sceneName] = preset
+        mutable[key] = preset
         persistPresets(mutable)
         return mutable
     }
 
     fun deletePreset(sceneName: String): Map<String, ScenePreset> {
+        val key = sceneName.trim()
         val mutable = loadPresets().toMutableMap()
-        mutable.remove(sceneName)
+        mutable.remove(key)
         persistPresets(mutable)
         return mutable
     }
@@ -98,6 +101,7 @@ class ConfigRepository(context: Context) {
                     put("zoom", preset.zoom.toDouble())
                     put("aeLock", preset.aeLock)
                     put("awbLock", preset.awbLock)
+                    put("afLock", preset.afLock)
                 }
             )
         }

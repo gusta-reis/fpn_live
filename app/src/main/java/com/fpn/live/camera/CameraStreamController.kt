@@ -7,14 +7,17 @@ import android.graphics.SurfaceTexture
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
 import android.hardware.camera2.CameraMetadata
+import android.media.MediaCodecInfo
 import android.os.BatteryManager
 import android.os.Build
 import android.util.Log
 import android.util.Size
 import com.fpn.live.model.AppConfig
+import com.fpn.live.model.ScenePreset
 import com.pedro.common.ConnectChecker
 import com.pedro.common.VideoCodec
 import com.pedro.encoder.input.sources.audio.NoAudioSource
+import com.pedro.encoder.utils.CodecUtil
 import com.pedro.library.generic.GenericStream
 import com.pedro.library.view.OpenGlView
 import java.net.Inet4Address
@@ -25,7 +28,10 @@ class CameraStreamController(
     private val onStateChanged: () -> Unit
 ) : ConnectChecker {
 
-    private val cameraSource = XiaomiCamera2Source(context) { onStateChanged() }
+    private val cameraSource = XiaomiCamera2Source(context) {
+        syncFpsLimiter()
+        onStateChanged()
+    }
     private val genericStream = GenericStream(context, this, cameraSource, NoAudioSource())
 
     @Volatile
@@ -73,6 +79,26 @@ class CameraStreamController(
     @Volatile
     var actualFps: Int = 0
         private set
+
+    val droppedFrames: Long
+        get() = try {
+            genericStream.getStreamClient().getDroppedVideoFrames()
+        } catch (_: Exception) {
+            0L
+        }
+
+    val cacheItems: Int
+        get() = try {
+            genericStream.getStreamClient().getItemsInCache()
+        } catch (_: Exception) {
+            0
+        }
+
+    @Volatile
+    private var lastDroppedCount: Long = 0L
+
+    @Volatile
+    private var previewPausedForDim: Boolean = false
 
     private var previewView: OpenGlView? = null
     private var prepared = false
@@ -139,10 +165,12 @@ class CameraStreamController(
         }
 
         try {
-            // Video-only SRT stream with minimal send queue so Wi-Fi drops do not accumulate latency over 2h
+            // Video-only SRT stream with 60-frame queue so keyframes/micro-jitter do not drop P-frames mid-GOP
             val client = genericStream.getStreamClient()
             client.setOnlyVideo(true)
-            client.resizeCache(8)
+            client.resizeCache(60)
+            client.resetDroppedVideoFrames()
+            lastDroppedCount = 0L
         } catch (e: Exception) {
             Log.w(TAG, "Não foi possível ajustar cliente SRT: ${e.message}")
         }
@@ -173,8 +201,64 @@ class CameraStreamController(
         isStreaming = false
         bitrateKbps = 0L
         actualFps = 0
+        lastDroppedCount = 0L
+        val view = previewView
+        if (!previewPausedForDim && view != null && !genericStream.isOnPreview) {
+            try {
+                genericStream.startPreview(view)
+            } catch (_: Exception) {
+            }
+        }
         statusText = if (genericStream.isOnPreview) "Preview ativo" else "Parado"
         onStateChanged()
+    }
+
+    fun setPreviewDimmed(dimmed: Boolean) {
+        if (dimmed) {
+            if (isStreamActive && genericStream.isOnPreview) {
+                try {
+                    genericStream.stopPreview()
+                    previewPausedForDim = true
+                    Log.i(TAG, "Preview GPU pausado durante Tela Escura (stream SRT permanece ativo)")
+                } catch (e: Exception) {
+                    Log.w(TAG, "Erro ao pausar preview na Tela Escura: ${e.message}")
+                }
+            }
+        } else {
+            if (previewPausedForDim) {
+                previewPausedForDim = false
+                val view = previewView
+                if (view != null && !genericStream.isOnPreview) {
+                    try {
+                        genericStream.startPreview(view)
+                        Log.i(TAG, "Preview GPU retomado ao sair da Tela Escura")
+                    } catch (e: Exception) {
+                        Log.w(TAG, "Erro ao retomar preview: ${e.message}")
+                    }
+                }
+            }
+        }
+        onStateChanged()
+    }
+
+    fun applyPreset(preset: ScenePreset): Float {
+        refreshZoomRange()
+        val applied = cameraSource.applyPreset(preset.zoom, preset.aeLock, preset.awbLock, preset.afLock)
+        currentZoom = applied
+        aeLocked = preset.aeLock
+        awbLocked = preset.awbLock
+        afLocked = preset.afLock
+        onStateChanged()
+        return applied
+    }
+
+    private fun syncFpsLimiter() {
+        try {
+            // Only cap encoder FPS if camera fell back to 120fps HighSpeed session;
+            // native opMode 0x8004 and 30fps Regular sessions already pace frames cleanly.
+            genericStream.forceFpsLimit(cameraSource.isHighSpeedActive)
+        } catch (_: Exception) {
+        }
     }
 
     fun applyZoom(ratio: Float): Float {
@@ -269,30 +353,54 @@ class CameraStreamController(
             }
 
             cameraSource.preferredCameraId = config.cameraId
-            val codec = if (config.videoCodec.equals("H265", ignoreCase = true) ||
+            val isHevc = config.videoCodec.equals("H265", ignoreCase = true) ||
                 config.videoCodec.equals("HEVC", ignoreCase = true)
-            ) {
-                VideoCodec.H265
-            } else {
-                VideoCodec.H264
-            }
+            val codec = if (isHevc) VideoCodec.H265 else VideoCodec.H264
             genericStream.setVideoCodec(codec)
+            try {
+                genericStream.forceCodecType(CodecUtil.CodecType.HARDWARE, CodecUtil.CodecType.HARDWARE)
+            } catch (e: Exception) {
+                Log.w(TAG, "forceCodecType HARDWARE falhou: ${e.message}")
+            }
             val bitrateBps = config.bitrateMbps.coerceIn(2, 40) * 1_000_000
             val iFrameSec = config.iFrameIntervalSec.coerceIn(1, 4)
+            val targetProfile = if (isHevc) {
+                MediaCodecInfo.CodecProfileLevel.HEVCProfileMain
+            } else {
+                MediaCodecInfo.CodecProfileLevel.AVCProfileHigh
+            }
             // Landscape rotation = 0 on back camera mounted horizontally
-            val ok = genericStream.prepareVideo(
-                1920,
-                1080,
-                bitrateBps,
-                config.fps,
-                iFrameSec,
-                0
-            )
-            // Cap encoder rate at target FPS if HighSpeed session delivers 120fps
-            genericStream.forceFpsLimit(config.fps >= 60)
+            var ok = try {
+                genericStream.prepareVideo(
+                    1920,
+                    1080,
+                    bitrateBps,
+                    config.fps,
+                    iFrameSec,
+                    0,
+                    targetProfile,
+                    -1
+                )
+            } catch (e: Exception) {
+                Log.w(TAG, "prepareVideo com profile $targetProfile falhou: ${e.message}")
+                false
+            }
+            if (!ok) {
+                Log.w(TAG, "Fallback prepareVideo sem profile explícito")
+                ok = genericStream.prepareVideo(
+                    1920,
+                    1080,
+                    bitrateBps,
+                    config.fps,
+                    iFrameSec,
+                    0
+                )
+            }
+            // Start without software FPS limiter; syncFpsLimiter() enables it only for 120fps HighSpeed fallback
+            genericStream.forceFpsLimit(false)
             prepared = ok
             if (ok) lastConfig = config
-            if (wasOnPreview && view != null) {
+            if (wasOnPreview && view != null && !previewPausedForDim) {
                 genericStream.startPreview(view)
             }
             refreshZoomRange()
@@ -418,6 +526,14 @@ class CameraStreamController(
 
     override fun onNewBitrate(bitrate: Long) {
         bitrateKbps = bitrate / 1000L
+        val currentDropped = droppedFrames
+        if (currentDropped > lastDroppedCount) {
+            lastDroppedCount = currentDropped
+            try {
+                genericStream.requestKeyframe()
+            } catch (_: Exception) {
+            }
+        }
     }
 
     override fun onDisconnect() {

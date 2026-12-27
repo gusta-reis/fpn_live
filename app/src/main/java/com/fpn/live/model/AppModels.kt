@@ -5,7 +5,7 @@ data class AppConfig(
     val obsPort: Int = 4455,
     val obsPassword: String = "",
     val srtPort: Int = 19350,
-    val srtLatencyMs: Int = 120,
+    val srtLatencyMs: Int = 200,
     val webPort: Int = 18765,
     val videoCodec: String = "H264", // "H264" or "H265"
     val bitrateMbps: Int = 15,
@@ -27,7 +27,8 @@ data class AppConfig(
 data class ScenePreset(
     val zoom: Float = 1.0f,
     val aeLock: Boolean = false,
-    val awbLock: Boolean = false
+    val awbLock: Boolean = false,
+    val afLock: Boolean = false
 )
 
 data class DeviceTelemetry(
@@ -46,6 +47,8 @@ data class DeviceTelemetry(
     val afLocked: Boolean,
     val bitrateKbps: Long,
     val actualFps: Int,
+    val droppedFrames: Long,
+    val cacheItems: Int,
     val batteryPct: Int,
     val tempC: Float,
     val ipAddress: String,

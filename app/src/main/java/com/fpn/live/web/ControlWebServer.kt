@@ -90,7 +90,8 @@ class ControlWebServer(
         val preset = ScenePreset(
             zoom = body.optDouble("zoom", telemetry.currentZoom.toDouble()).toFloat(),
             aeLock = body.optBoolean("aeLock", telemetry.aeLocked),
-            awbLock = body.optBoolean("awbLock", telemetry.awbLocked)
+            awbLock = body.optBoolean("awbLock", telemetry.awbLocked),
+            afLock = body.optBoolean("afLock", telemetry.afLocked)
         )
         handler.onSavePreset(sceneName, preset)
         return jsonResponse(JSONObject().put("ok", true).put("sceneName", sceneName))
@@ -147,6 +148,7 @@ class ControlWebServer(
                     .put("zoom", p.zoom.toDouble())
                     .put("aeLock", p.aeLock)
                     .put("awbLock", p.awbLock)
+                    .put("afLock", p.afLock)
             )
         }
 
@@ -182,6 +184,8 @@ class ControlWebServer(
             .put("afLocked", t.afLocked)
             .put("bitrateKbps", t.bitrateKbps)
             .put("actualFps", t.actualFps)
+            .put("droppedFrames", t.droppedFrames)
+            .put("cacheItems", t.cacheItems)
             .put("batteryPct", t.batteryPct)
             .put("tempC", t.tempC.toDouble())
             .put("ipAddress", t.ipAddress)
